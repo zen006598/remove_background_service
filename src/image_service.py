@@ -2,9 +2,6 @@ from PIL import Image
 import numpy as np
 from io import BytesIO
 
-import numpy as np
-import cv2
-
 def load_image(source) -> Image.Image:
     """載入圖片並轉換為 PIL Image，不落地
 
@@ -112,3 +109,106 @@ def _dilate_mask(mask: np.ndarray, iterations: int = 1) -> np.ndarray:
         dilated = temp
 
     return dilated
+
+def add_white_border_to_object(source: Image.Image, border_pixels: int = 3) -> Image.Image:
+    """在物件邊緣加上白色描邊
+
+    Args:
+        source: PIL Image (RGBA)
+        border_pixels: 描邊寬度（像素），預設 3
+
+    Returns:
+        加上白色描邊的 PIL Image (RGBA)
+    """
+    # 確保是 RGBA 模式
+    if source.mode != 'RGBA':
+        source = source.convert('RGBA')
+
+    img_array = np.array(source)
+
+    # 取得 alpha channel，找出前景物件
+    alpha = img_array[:, :, 3]
+    foreground_mask = alpha > 0
+
+    # 對前景做膨脹，得到擴張後的區域
+    dilated_foreground = _dilate_mask(foreground_mask, border_pixels)
+
+    # 創建新的圖像陣列
+    result = np.zeros_like(img_array)
+
+    # 在膨脹後的區域填充白色（作為描邊）
+    result[dilated_foreground] = [255, 255, 255, 255]
+
+    # 把原圖疊加上去（前景物件會蓋住白色描邊）
+    result[foreground_mask] = img_array[foreground_mask]
+
+    return Image.fromarray(result, 'RGBA')
+
+def slice_image(source, size: tuple = (4, 4)) -> list[bytes]:
+    """切片圖片
+
+    Args:
+        source: 可以是檔案路徑 (str) 或 bytes
+        size: 切片尺寸 (rows, cols)
+
+    Returns:
+        切片後的圖片 bytes 列表
+    """
+    img = load_image(source)
+    width, height = img.size
+
+    # 計算每個切片的大小
+    rows, cols = size
+    slice_width = width // cols
+    slice_height = height // rows
+
+    slices = []
+    for row in range(rows):
+        for col in range(cols):
+            # 計算切片的座標
+            left = col * slice_width
+            top = row * slice_height
+            right = left + slice_width
+            bottom = top + slice_height
+
+            # 裁切圖片
+            slice_img = img.crop((left, top, right, bottom))
+
+            # 轉成 bytes
+            buffer = BytesIO()
+            slice_img.save(buffer, format='PNG')
+            slices.append(buffer.getvalue())
+
+    return slices
+
+def rewrite_border(source, border_size: int = 10, color: tuple = (255, 255, 255)) -> bytes:
+    """在圖片四周加上邊框
+
+    Args:
+        source: 可以是檔案路徑 (str) 或 bytes
+        border_size: 邊框寬度
+        color: 邊框顏色 RGB tuple
+
+    Returns:
+        加上邊框後的圖片 bytes
+    """
+    from PIL import ImageDraw
+
+    img = load_image(source)
+    draw = ImageDraw.Draw(img)
+    width, height = img.size
+
+    # 畫上邊框（上、下、左、右）
+    # 上邊框
+    draw.rectangle([0, 0, width, border_size], fill=color)
+    # 下邊框
+    draw.rectangle([0, height - border_size, width, height], fill=color)
+    # 左邊框
+    draw.rectangle([0, 0, border_size, height], fill=color)
+    # 右邊框
+    draw.rectangle([width - border_size, 0, width, height], fill=color)
+
+    # 轉成 bytes
+    buffer = BytesIO()
+    img.save(buffer, format='PNG')
+    return buffer.getvalue()
