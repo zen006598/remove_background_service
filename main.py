@@ -1,20 +1,68 @@
-from src.image_service import load_image, get_background_color, remove_background, add_white_border_to_object, slice_image, rewrite_border
+import asyncio
+import os
+from dotenv import load_dotenv
 
-def process_image(image_path: str, tolerance: int = 30, white_border: int = 3):
-    img = load_image(image_path)
-    bg_color = get_background_color(img)
+from src.image_service import center_subject_with_padding, download_image, remove_background, slice_image
 
-    # 移除背景
-    result_img = remove_background(img, bg_color, tolerance=tolerance, dilate_pixels=5)
+load_dotenv()
 
-    # 儲存處理後的圖片
-    result_img.save("output.png", format='PNG')
+async def process_image(source: str):
+    # 臨時文件列表，用於最後清理
+    temp_files = []
 
-    print(f"處理完成！圖片已儲存至 output.png")
+    try:
+        # 1. 下載圖片（臨時文件）
+        base_image_path = await download_image(source)
+        temp_files.append(base_image_path)
 
-def main():
-    process_image("base_image.png")
+        # 2. 去背（臨時文件）
+        removed_bg_path = remove_background(base_image_path, tolerance=50, dilate_pixels=3)
+        # 已經處理完 base_image_path，可以刪除
+        if os.path.exists(base_image_path):
+            os.remove(base_image_path)
+            temp_files.remove(base_image_path)
+
+        temp_files.append(removed_bg_path)
+
+        # 3. 切片（臨時文件列表）
+        sliced_image_paths = slice_image(removed_bg_path)
+        # 已經處理完 removed_bg_path，可以刪除
+        if os.path.exists(removed_bg_path):
+            os.remove(removed_bg_path)
+            temp_files.remove(removed_bg_path)
+
+        temp_files.extend(sliced_image_paths)
+
+        # 4. 保存到 static 目錄（最終文件，不是臨時文件）
+        static_dir = "static"
+        final_paths = []
+
+        for (i, img_path) in enumerate(sliced_image_paths):
+            center_image_path = center_subject_with_padding(img_path, output_dir=static_dir)
+            final_paths.append(center_image_path)
+
+            # 處理完這個切片後立即刪除
+            if os.path.exists(img_path):
+                os.remove(img_path)
+                temp_files.remove(img_path)
+
+        return final_paths
+
+    finally:
+        # 清理所有臨時文件
+        for temp_file in temp_files:
+            try:
+                if os.path.exists(temp_file):
+                    os.remove(temp_file)
+            except Exception as e:
+                print(f"Failed to remove temp file {temp_file}: {e}")
+    
+    
+
+
+async def main():
+    await process_image(os.getenv("SOURCE"))
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
