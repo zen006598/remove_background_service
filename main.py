@@ -1,6 +1,8 @@
 import asyncio
 import os
+from datetime import datetime
 from dotenv import load_dotenv
+import memray
 
 from src.image_service import center_subject_with_padding, download_image, remove_background, slice_image
 
@@ -65,4 +67,8 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    memray_output = f"memray_output_{timestamp}.bin"
+
+    with memray.Tracker(memray_output):
+        asyncio.run(main())

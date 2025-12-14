@@ -9,3 +9,7 @@ wheels/
 # Virtual environments
 .venv
 .env
+
+# Memray profiling outputs
+memray_output_*.bin
+memray_output_*.html
